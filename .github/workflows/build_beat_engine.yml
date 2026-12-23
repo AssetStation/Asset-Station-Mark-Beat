@@ -1,0 +1,100 @@
+name: Build Beat Engine (macOS)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  # =========================================================================
+  # 1. INTEL MAC BUILD (x86_64 compiled via Rosetta on modern Mac runner)
+  # =========================================================================
+  build-intel-x86_64:
+    runs-on: macos-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Enable Rosetta 2
+      run: |
+        softwareupdate --install-rosetta --agree-to-license || true
+
+    - name: Set up Python (x64)
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        architecture: 'x64'
+
+    - name: Verify Architecture
+      run: |
+        arch -x86_64 python -c "import platform; print('Active Python Machine:', platform.machine(), platform.architecture())"
+
+    - name: Install dependencies (x64)
+      run: |
+        arch -x86_64 python -m pip install --upgrade pip
+        arch -x86_64 python -m pip install --prefer-binary pyinstaller
+        arch -x86_64 python -m pip install --prefer-binary numpy onnxruntime
+
+    - name: Compile Intel Executable
+      run: |
+        EXE_NAME=beat_engine_x86_64 TARGET_ARCH=x86_64 arch -x86_64 pyinstaller --clean beat_engine.spec
+        if [ -f "dist/beat_engine" ] && [ ! -f "dist/beat_engine_x86_64" ]; then
+          cp dist/beat_engine dist/beat_engine_x86_64
+        fi
+        chmod +x dist/beat_engine_x86_64
+        codesign --force -s - dist/beat_engine_x86_64 || true
+        file dist/beat_engine_x86_64
+
+    - name: Log destination
+      run: |
+        echo "### Intel Mac (x86_64) Binary Built" >> $GITHUB_STEP_SUMMARY
+        echo "**Deploy location**: \`com.assetstation/engine/mac/beat_engine_x86_64\`" >> $GITHUB_STEP_SUMMARY
+
+    - name: Upload Intel Mac Executable
+      uses: actions/upload-artifact@v4
+      with:
+        name: beat_engine_x86_64
+        path: dist/beat_engine_x86_64
+
+  # =========================================================================
+  # 2. APPLE SILICON BUILD (arm64)
+  # =========================================================================
+  build-apple-silicon-arm64:
+    runs-on: macos-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Set up Python (arm64)
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        architecture: 'arm64'
+
+    - name: Verify Architecture
+      run: |
+        python -c "import platform; print('Active Python Machine:', platform.machine(), platform.architecture())"
+
+    - name: Install dependencies (arm64)
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install --prefer-binary pyinstaller
+        python -m pip install --prefer-binary numpy onnxruntime
+
+    - name: Compile Apple Silicon Executable
+      run: |
+        EXE_NAME=beat_engine TARGET_ARCH=arm64 pyinstaller --clean beat_engine.spec
+        chmod +x dist/beat_engine
+        codesign --force -s - dist/beat_engine || true
+        file dist/beat_engine
+
+    - name: Log destination
+      run: |
+        echo "### Apple Silicon (arm64) Binary Built" >> $GITHUB_STEP_SUMMARY
+        echo "**Deploy location**: \`com.assetstation/engine/mac/beat_engine\`" >> $GITHUB_STEP_SUMMARY
+
+    - name: Upload Apple Silicon Executable
+      uses: actions/upload-artifact@v4
+      with:
+        name: beat_engine
+        path: dist/beat_engine
